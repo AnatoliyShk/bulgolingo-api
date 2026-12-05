@@ -1,4 +1,6 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
+from google.genai import errors
 
 from app.auth.router import router as auth_router
 from app.learning_paths.router import router as learning_paths_router
@@ -11,7 +13,7 @@ from app.gemini.router import router as gemini_router
 from app.rag.router import router as rag_router
 
 
-app = FastAPI(title="Bot API", version="0.7.27")
+app = FastAPI(title="Bot API", version="0.7.30")
 
 app.include_router(auth_router)
 app.include_router(learning_paths_router)
@@ -22,6 +24,12 @@ app.include_router(scripted_dialogues_router)
 app.include_router(scripted_lines_router)
 app.include_router(gemini_router)
 app.include_router(rag_router)
+
+
+@app.exception_handler(errors.APIError)
+async def gemini_unavailable(request: Request, exc: errors.APIError):
+    # Gemini failing (quota, outage, bad key) is an upstream fault, not a bug here: 502, not 500
+    return JSONResponse(status_code=status.HTTP_502_BAD_GATEWAY, content={"detail": f"Gemini request failed: {exc}"})
 
 
 @app.get("/")

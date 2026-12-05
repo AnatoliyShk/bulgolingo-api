@@ -2,17 +2,17 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
-    bot_token: str | None = Field(None, env="BOT_TOKEN")
-    telegram_chat_id: int | None = Field(None, env="TELEGRAM_CHAT_ID")
-    gemini_api_key: str = Field(..., env="GEMINI_API_KEY")
-    database_url: str = Field(..., env="DATABASE_URL")
+    bot_token: str | None = None
+    telegram_chat_id: int | None = None
+    gemini_api_key: str
+    database_url: str
     # an empty or short HMAC secret lets anyone forge tokens; generate with `openssl rand -hex 32`
-    jwt_secret_key: str = Field(..., min_length=32, env="JWT_SECRET_KEY")
-    jwt_algorithm: str = Field("HS256", env="JWT_ALGORITHM")
-    jwt_expire_minutes: int = Field(60, env="JWT_EXPIRE_MINUTES")
-    gemini_model: str = Field("gemini-2.5-flash", env="GEMINI_MODEL")
-    gemini_embed_model: str = Field("gemini-embedding-001", env="GEMINI_EMBED_MODEL")
-    gemini_embed_dim: int = Field(768, env="GEMINI_EMBED_DIM")
+    jwt_secret_key: str = Field(..., min_length=32)
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_embed_model: str = "gemini-embedding-001"
+    gemini_embed_dim: int = 768
 
     @field_validator("telegram_chat_id", "bot_token", mode="before")
     @classmethod

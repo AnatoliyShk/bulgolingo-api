@@ -10,7 +10,7 @@ from app.auth.models import User
 from app.database import Page, get_db, utcnow
 from app.exercises.models import Exercise
 from app.lexemas.models import WORD_UNIQUE_CONSTRAINT, Lexema, exercise_lexema
-from app.lexemas.schemas import LexemaCreate, LexemaOut, LexemaPatch, LexemaUpdate
+from app.lexemas.schemas import LexemaCreate, LexemaOut, LexemaPatch, LexemaUpdate, normalize_word
 
 router = APIRouter(prefix="/lexemas", tags=["lexemas"])
 
@@ -52,7 +52,7 @@ async def list_lexemas(
 ):
     query = select(Lexema)
     if word is not None:
-        query = query.where(Lexema.word == word)
+        query = query.where(Lexema.word == normalize_word(word))
     if exercise_id is not None:
         query = query.join(exercise_lexema, exercise_lexema.c.lexema_id == Lexema.pk).where(
             exercise_lexema.c.exercise_id == await _exercise_pk_or_404(exercise_id, db)

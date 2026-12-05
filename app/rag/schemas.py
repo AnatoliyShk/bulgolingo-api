@@ -15,7 +15,8 @@ def node_count(depth: int, branching: int) -> int:
 
 
 class DialogueTreeRequest(BaseModel):
-    topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    # goes into the embedding query and the Gemini prompt (twice on a retry), so keep it topic-sized
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     level: str = Field("A1", pattern="^[ABC][12]$")
     depth: int = Field(3, ge=1, le=5)
     branching: int = Field(2, ge=1, le=4)

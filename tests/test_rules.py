@@ -1,10 +1,12 @@
 """Rules that break silently: the dialogue-tree validator, dialogue ownership, and the exercise clause shape."""
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
 from app.auth.models import ADMIN_ROLE_ID, User
 from app.exercises.models import Exercise, ExerciseOption, ExerciseWordPair
+from app.lexemas.schemas import LexemaCreate
 from app.rag.schemas import DialogueTreeRequest
 from app.scripted_dialogues.models import ScriptedDialogue
 from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError, _GeneratedNode, _GeneratedTree
@@ -131,3 +133,17 @@ def _options(texts: list[str], correct: int) -> list[ExerciseOption]:
 )
 def test_exercise_clause_matches_laravel(exercise, expected):
     assert exercise.clause == expected
+
+
+@pytest.mark.parametrize(
+    "sent, stored",
+    [("Утро", "утро"), ("  ДОБРО утро. ", "добро утро"), ("т.е.", "те")],
+)
+def test_words_are_stored_as_laravel_normalizes_them(sent, stored):
+    assert LexemaCreate(word=sent).word == stored
+
+
+@pytest.mark.parametrize("sent", ["", "   ", "..."])
+def test_empty_words_are_rejected(sent):
+    with pytest.raises(ValidationError):
+        LexemaCreate(word=sent)

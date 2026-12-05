@@ -1,5 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
-from google.genai import errors
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import get_current_user
@@ -21,12 +20,5 @@ class Answer(BaseModel):
 
 @router.post("/ask", response_model=Answer)
 def ask_gemini(query: Query, current_user: User = Depends(get_current_user)):
-    try:
-        result = client.models.generate_content(
-            model=settings.gemini_model,
-            contents=query.prompt,
-        )
-    except errors.APIError as e:
-        raise HTTPException(status_code=502, detail=str(e))
-
+    result = client.models.generate_content(model=settings.gemini_model, contents=query.prompt)
     return Answer(response=result.text)
