@@ -45,6 +45,7 @@ Copy `.env.example` to `.env`. Required variables:
 | Scripted dialogues | `app/scripted_dialogues/` — `ScriptedDialogue` model + REST routes (`GET/POST /scripted-dialogues/`, `GET/PUT/PATCH/DELETE /scripted-dialogues/{id}`) |
 | Scripted lines | `app/scripted_lines/` — `ScriptedLine` model + REST routes (`GET/POST /scripted-lines/`, `GET/PUT/PATCH/DELETE /scripted-lines/{id}`) |
 | Gemini AI | `app/gemini/router.py` — `POST /ask` endpoint proxying to Gemini |
+| MCP server | `app/mcp/server.py` — official MCP Python SDK (`mcp` 2.x, `MCPServer`), mounted at `/mcp/` (streamable HTTP, stateless, JSON responses); one tool, `generate_dialogue_tree`, wrapping `DialogueTreeService`. Clients send the `POST /login` JWT as a bearer token (`LoginTokenVerifier`), so tools run as that user. Expected failures are raised as `ToolError` (shown to the model); anything else is hidden by the SDK. `main.py`'s lifespan starts the session manager, since a mounted app's own lifespan never runs |
 | RAG / dialogue trees | `app/rag/` — `POST /rag/dialogue-trees`, `GET /rag/lexemas`, `POST /rag/index`; embedding layer in `app/gemini/rag.py` |
 | Business logic | service modules inside the feature packages — `app/exercises/service.py` (`ExerciseService`), `app/lexemas/service.py` (`LexemaRagService`), `app/scripted_dialogues/service.py` (`DialogueTreeService`) |
 

@@ -125,6 +125,22 @@ creation. To fetch everything, keep raising `offset` by `limit` until a page com
 | GET | `/rag/lexemas` | Yes | Inspect retrieval: nearest lexemas for a query `q`, top `k` |
 | POST | `/rag/index` | Yes | Re-embed lexemas; `since=<date>` re-embeds only those changed at or after it |
 
+## MCP server
+The app also runs an MCP server at `http://localhost:8000/mcp/`, built with the official MCP Python SDK. It lets
+an AI client such as Claude Code generate dialogue trees in conversation, with one tool:
+
+- `generate_dialogue_tree(topic, level, depth, branching, lexemas, bot_id)` — the same as
+  `POST /rag/dialogue-trees`: leave `bot_id` empty to preview a tree, set it to save one.
+
+It uses the same login as the API. Get a token from `POST /login` and export it before starting Claude Code,
+which picks the server up from `.mcp.json`:
+```bash
+export BALKANBUDDY_AI_TOKEN=<access_token from POST /login>
+claude
+```
+Tokens expire after `JWT_EXPIRE_MINUTES` (60 by default), so log in again when the server starts refusing.
+Course content (paths, lessons, exercises) is the Laravel app's MCP server; this one only adds AI generation.
+
 ## RAG dialogue trees
 `POST /rag/dialogue-trees` embeds the topic, pulls the nearest lexemas out of the database, and asks
 Gemini for a **determined** dialogue tree: the whole tree is generated up front, so every node has a
