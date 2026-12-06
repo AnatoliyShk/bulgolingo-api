@@ -1,12 +1,21 @@
-"""Rules that break silently: the dialogue-tree validator, dialogue ownership, and the exercise clause shape."""
+"""Rules that break silently: the dialogue-tree validator, dialogue ownership, the exercise clause shape,
+word normalization, and the MCP login check."""
 
+import asyncio
+import uuid
+from datetime import datetime, timezone
+
+import jwt
 import pytest
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
 from app.auth.models import ADMIN_ROLE_ID, User
+from app.auth.security import create_access_token
+from app.config import settings
 from app.exercises.models import Exercise, ExerciseOption, ExerciseWordPair
 from app.lexemas.schemas import LexemaCreate
+from app.mcp.server import LoginTokenVerifier
 from app.rag.schemas import DialogueTreeRequest
 from app.scripted_dialogues.models import ScriptedDialogue
 from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError, _GeneratedNode, _GeneratedTree
@@ -147,3 +156,29 @@ def test_words_are_stored_as_laravel_normalizes_them(sent, stored):
 def test_empty_words_are_rejected(sent):
     with pytest.raises(ValidationError):
         LexemaCreate(word=sent)
+
+
+USER_ID = uuid.uuid4()
+
+
+def _signed(claims: dict, key: str | None = None, algorithm: str = "HS256") -> str:
+    return jwt.encode(claims, settings.jwt_secret_key if key is None else key, algorithm=algorithm)
+
+
+def test_mcp_accepts_a_login_token_as_its_user():
+    token = asyncio.run(LoginTokenVerifier().verify_token(create_access_token(USER_ID)))
+    assert token is not None and token.subject == str(USER_ID)
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        _signed({"sub": str(USER_ID), "exp": datetime(2020, 1, 1, tzinfo=timezone.utc)}),
+        _signed({"sub": str(USER_ID), "exp": 9999999999}, key="not-the-server-secret-" + "x" * 10),
+        jwt.encode({"sub": str(USER_ID), "exp": 9999999999}, None, algorithm="none"),
+        "not-a-jwt",
+    ],
+    ids=["expired", "wrong secret", "unsigned (alg none)", "garbage"],
+)
+def test_mcp_refuses_any_other_token(token):
+    assert asyncio.run(LoginTokenVerifier().verify_token(token)) is None
