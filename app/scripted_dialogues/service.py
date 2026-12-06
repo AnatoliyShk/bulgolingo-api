@@ -11,6 +11,8 @@ import json
 
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -26,11 +28,21 @@ from app.rag.schemas import (
     RetrievedLexemaOut,
     node_count,
 )
-from app.scripted_dialogues.models import ScriptedDialogue
+from app.scripted_dialogues.models import ScriptedDialogue, bots
 from app.scripted_lines.models import ScriptedLine
 from app.lexemas.service import LexemaRagService, RetrievedLexema, lexema_rag_service
 
 SEED = 7
+
+
+class UnknownBotError(ValueError):
+    """`bot_id` names no bot."""
+
+
+async def require_bot(db: AsyncSession, bot_id: int) -> None:
+    """Every bot check goes through here, so a new bot rule is added once."""
+    if await db.scalar(select(bots.c.id).where(bots.c.id == bot_id)) is None:
+        raise UnknownBotError(f"Unknown bot_id {bot_id}")
 
 
 class TreeGenerationError(RuntimeError):
@@ -71,6 +83,8 @@ class DialogueTreeService:
         request: DialogueTreeRequest,
         current_user: User,
     ) -> DialogueTreeOut:
+        if request.bot_id is not None:
+            await require_bot(db, request.bot_id)  # before paying for Gemini
         lexemas = await self.rag_service.retrieve(db, self._retrieval_query(request), request.lexemas)
         if not lexemas:
             raise TreeGenerationError("No lexemas in the database to ground the dialogue on")
@@ -94,7 +108,11 @@ class DialogueTreeService:
         )
 
         if request.bot_id is not None:
-            tree.dialogue_id = await self._persist(db, tree, generated, request, current_user)
+            try:
+                tree.dialogue_id = await self._persist(db, tree, generated, request, current_user)
+            except IntegrityError as exc:  # the bot was deleted while Gemini was generating
+                await db.rollback()
+                raise UnknownBotError(f"Unknown bot_id {request.bot_id}") from exc
         return tree
 
     @staticmethod

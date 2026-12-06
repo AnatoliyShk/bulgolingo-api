@@ -2,7 +2,6 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
@@ -14,8 +13,7 @@ from app.rag.schemas import (
     LexemaIndexOut,
     RetrievedLexemaOut,
 )
-from app.scripted_dialogues.router import check_bot_exists
-from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError
+from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError, UnknownBotError
 from app.lexemas.service import lexema_rag_service
 
 router = APIRouter(prefix="/rag", tags=["rag"])
@@ -69,15 +67,9 @@ async def generate_dialogue_tree(
     current_user: User = Depends(get_current_user),
 ):
     """Generate a fully scripted Bulgarian dialogue tree grounded in stored lexemas."""
-    if request.bot_id is not None:
-        await check_bot_exists(request.bot_id, db)  # before paying for Gemini
     try:
         return await dialogue_tree_service.generate(db, request, current_user)
-    except IntegrityError:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown bot_id {request.bot_id}",
-        )
+    except UnknownBotError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except TreeGenerationError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))

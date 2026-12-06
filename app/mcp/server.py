@@ -7,7 +7,6 @@ so a tool runs as that user, exactly like the REST route `POST /rag/dialogue-tre
 import uuid
 
 import jwt
-from fastapi import HTTPException
 from google.genai import errors
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
@@ -17,14 +16,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from app.auth.models import User
 from app.auth.security import decode_access_token
 from app.database import AsyncSessionLocal
 from app.rag.schemas import DialogueTreeOut, DialogueTreeRequest
-from app.scripted_dialogues.router import check_bot_exists
-from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError
+from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError, UnknownBotError
 
 
 class LoginTokenVerifier:
@@ -103,15 +100,11 @@ async def generate_dialogue_tree(
     async with AsyncSessionLocal() as db:
         user = await _current_user(db)
         try:
-            if bot_id is not None:
-                await check_bot_exists(bot_id, db)  # before paying for Gemini
             return await dialogue_tree_service.generate(db, request, user)
-        except HTTPException as exc:
-            raise ToolError(exc.detail) from exc
-        except IntegrityError as exc:  # the bot was deleted while Gemini was generating
-            raise ToolError(f"Unknown bot_id {bot_id}") from exc
-        except (TreeGenerationError, errors.APIError) as exc:
-            raise ToolError(f"Generation failed: {exc}") from exc
+        except (UnknownBotError, TreeGenerationError) as exc:
+            raise ToolError(str(exc)) from exc
+        except errors.APIError as exc:
+            raise ToolError(f"Gemini request failed: {exc}") from exc
 
 
 # streamable_http_path="/" because main.py mounts this app at /mcp; stateless: every call stands alone

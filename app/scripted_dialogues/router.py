@@ -7,13 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.database import Page, get_db, utcnow
-from app.scripted_dialogues.models import ScriptedDialogue, bots
+from app.scripted_dialogues.models import ScriptedDialogue
 from app.scripted_dialogues.schemas import (
     ScriptedDialogueCreate,
     ScriptedDialogueOut,
     ScriptedDialoguePatch,
     ScriptedDialogueUpdate,
 )
+from app.scripted_dialogues.service import UnknownBotError, require_bot
 
 router = APIRouter(prefix="/scripted-dialogues", tags=["scripted-dialogues"])
 
@@ -39,8 +40,10 @@ async def _user_pk_or_404(user_id: uuid.UUID, db: AsyncSession, current_user: Us
 
 
 async def check_bot_exists(bot_id: int, db: AsyncSession) -> None:
-    if await db.scalar(select(bots.c.id).where(bots.c.id == bot_id)) is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown bot_id {bot_id}")
+    try:
+        await require_bot(db, bot_id)
+    except UnknownBotError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.get("/", response_model=list[ScriptedDialogueOut])
