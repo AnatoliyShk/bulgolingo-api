@@ -30,6 +30,7 @@ Copy `.env.example` to `.env`. Required variables:
 - `GEMINI_API_KEY` — Google Gemini API key
 - `DATABASE_URL` — async SQLAlchemy URL (e.g. `postgresql+asyncpg://...`)
 - `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `JWT_EXPIRE_MINUTES` — auth token settings
+- `GEMINI_REQUESTS_PER_HOUR` — per-user budget of Gemini generations (default 30), shared by `POST /ask`, `POST /rag/dialogue-trees` and the MCP tool
 
 ## Architecture (`main.py` + `app/`)
 
@@ -44,7 +45,7 @@ Copy `.env.example` to `.env`. Required variables:
 | Lexemas | `app/lexemas/` — `Lexema` model + REST routes (`GET/POST /lexemas/`, `GET/PUT/PATCH/DELETE /lexemas/{id}`) |
 | Scripted dialogues | `app/scripted_dialogues/` — `ScriptedDialogue` model + REST routes (`GET/POST /scripted-dialogues/`, `GET/PUT/PATCH/DELETE /scripted-dialogues/{id}`) |
 | Scripted lines | `app/scripted_lines/` — `ScriptedLine` model + REST routes (`GET/POST /scripted-lines/`, `GET/PUT/PATCH/DELETE /scripted-lines/{id}`) |
-| Gemini AI | `app/gemini/router.py` — `POST /ask` endpoint proxying to Gemini |
+| Gemini AI | `app/gemini/router.py` — `POST /ask` endpoint proxying to Gemini; `app/gemini/limits.py` — per-user hourly generation budget (`spend` / `spend_or_429`), charged first thing in each generating handler so invalid requests cost nothing; over it REST answers 429 with `Retry-After`, MCP a `ToolError`. Counts are in-process (one uvicorn worker), see the `shortcut:` comment there |
 | MCP server | `app/mcp/server.py` — official MCP Python SDK (`mcp` 2.x, `MCPServer`), mounted at `/mcp/` (streamable HTTP, stateless, JSON responses); one tool, `generate_dialogue_tree`, wrapping `DialogueTreeService`. Clients send the `POST /login` JWT as a bearer token (`LoginTokenVerifier`), so tools run as that user. Expected failures are raised as `ToolError` (shown to the model); anything else is hidden by the SDK. `main.py`'s lifespan starts the session manager, since a mounted app's own lifespan never runs |
 | RAG / dialogue trees | `app/rag/` — `POST /rag/dialogue-trees`, `GET /rag/lexemas`, `POST /rag/index`; embedding layer in `app/gemini/rag.py` |
 | Business logic | service modules inside the feature packages — `app/exercises/service.py` (`ExerciseService`), `app/lexemas/service.py` (`LexemaRagService`), `app/scripted_dialogues/service.py` (`DialogueTreeService`) |

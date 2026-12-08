@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Log in to the API and start Claude Code with the token the balkanbuddy-ai MCP server needs.
+#
+#   scripts/bb-claude EMAIL [PASSWORD] [claude args...]
+#
+# Leave PASSWORD out to be prompted for it (keeps it out of your shell history).
+# BALKANBUDDY_API_URL overrides the API address (default http://localhost:8000).
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "usage: scripts/bb-claude EMAIL [PASSWORD] [claude args...]" >&2
+  exit 2
+fi
+email=$1
+shift
+if [[ $# -gt 0 ]]; then
+  password=$1
+  shift
+else
+  read -rsp "Password for $email: " password
+  echo
+fi
+
+# Python makes the request so the password never shows up in `ps` and any characters are JSON-escaped
+BALKANBUDDY_AI_TOKEN=$(EMAIL=$email PASSWORD=$password python3 -c '
+import json, os, sys, urllib.error, urllib.request
+url = os.environ.get("BALKANBUDDY_API_URL", "http://localhost:8000").rstrip("/") + "/login"
+body = json.dumps({"email": os.environ["EMAIL"], "password": os.environ["PASSWORD"]}).encode()
+request = urllib.request.Request(url, body, {"Content-Type": "application/json"})
+try:
+    print(json.load(urllib.request.urlopen(request, timeout=10))["access_token"])
+except urllib.error.HTTPError as e:
+    detail = json.load(e).get("detail", "")
+    sys.exit(f"Login failed ({e.code}): {detail}")
+except urllib.error.URLError as e:
+    sys.exit(f"API not reachable at {url}: {e.reason}. Start it with: uv run uvicorn main:app --reload")
+')
+unset password
+export BALKANBUDDY_AI_TOKEN
+
+exec claude "$@"

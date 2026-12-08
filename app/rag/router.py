@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user, require_admin
 from app.auth.models import User
 from app.database import get_db
+from app.gemini.limits import spend_or_429
 from app.rag.schemas import (
     DialogueTreeOut,
     DialogueTreeRequest,
@@ -67,6 +68,7 @@ async def generate_dialogue_tree(
     current_user: User = Depends(get_current_user),
 ):
     """Generate a fully scripted Bulgarian dialogue tree grounded in stored lexemas."""
+    spend_or_429(current_user)
     try:
         return await dialogue_tree_service.generate(db, request, current_user)
     except UnknownBotError as exc:

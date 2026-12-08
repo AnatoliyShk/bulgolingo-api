@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.config import settings
+from app.gemini.limits import spend_or_429
 from app.gemini.rag import client
 
 router = APIRouter(tags=["gemini"])
@@ -19,6 +21,7 @@ class Answer(BaseModel):
 
 
 @router.post("/ask", response_model=Answer)
-def ask_gemini(query: Query, current_user: User = Depends(get_current_user)):
-    result = client.models.generate_content(model=settings.gemini_model, contents=query.prompt)
+async def ask_gemini(query: Query, current_user: User = Depends(get_current_user)):
+    spend_or_429(current_user)
+    result = await run_in_threadpool(client.models.generate_content, model=settings.gemini_model, contents=query.prompt)
     return Answer(response=result.text)

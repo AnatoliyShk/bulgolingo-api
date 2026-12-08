@@ -20,6 +20,7 @@ from sqlalchemy import select
 from app.auth.models import User
 from app.auth.security import decode_access_token
 from app.database import AsyncSessionLocal
+from app.gemini.limits import BudgetExceeded, spend
 from app.rag.schemas import DialogueTreeOut, DialogueTreeRequest
 from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError, UnknownBotError
 
@@ -99,6 +100,10 @@ async def generate_dialogue_tree(
 
     async with AsyncSessionLocal() as db:
         user = await _current_user(db)
+        try:
+            spend(user.pk)
+        except BudgetExceeded as exc:
+            raise ToolError(str(exc)) from exc
         try:
             return await dialogue_tree_service.generate(db, request, user)
         except (UnknownBotError, TreeGenerationError) as exc:

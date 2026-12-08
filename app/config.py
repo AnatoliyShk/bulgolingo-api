@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     gemini_embed_model: str = "gemini-embedding-001"
     gemini_embed_dim: int = 768
+    # per user, shared by /ask, dialogue trees and the MCP tool; see app/gemini/limits.py
+    gemini_requests_per_hour: int = Field(30, ge=1)
 
     @field_validator("telegram_chat_id", "bot_token", mode="before")
     @classmethod

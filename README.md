@@ -125,6 +125,12 @@ creation. To fetch everything, keep raising `offset` by `limit` until a page com
 | GET | `/rag/lexemas` | Yes | Inspect retrieval: nearest lexemas for a query `q`, top `k` |
 | POST | `/rag/index` | Yes | Re-embed lexemas; `since=<date>` re-embeds only those changed at or after it |
 
+## AI usage limit
+Every user gets `GEMINI_REQUESTS_PER_HOUR` (default 30) AI generations per rolling hour, shared by `POST /ask`,
+`POST /rag/dialogue-trees` and the MCP tool. Over the limit, REST answers `429` with a `Retry-After` header
+(seconds) and the MCP tool returns an error saying when to try again. Word search (`GET /rag/lexemas`) is not
+limited. Counts are kept in memory, so they reset when the API restarts.
+
 ## MCP server
 The app also runs an MCP server at `http://localhost:8000/mcp/`, built with the official MCP Python SDK. It lets
 an AI client such as Claude Code generate dialogue trees in conversation, with one tool:
@@ -137,6 +143,11 @@ which picks the server up from `.mcp.json`:
 ```bash
 export BALKANBUDDY_AI_TOKEN=<access_token from POST /login>
 claude
+```
+Or let `scripts/bb-claude` do the login and start Claude Code in one step (leave the password out to be
+prompted for it, which keeps it out of your shell history; `BALKANBUDDY_API_URL` overrides the address):
+```bash
+scripts/bb-claude you@example.com
 ```
 Tokens expire after `JWT_EXPIRE_MINUTES` (60 by default), so log in again when the server starts refusing.
 Course content (paths, lessons, exercises) is the Laravel app's MCP server; this one only adds AI generation.

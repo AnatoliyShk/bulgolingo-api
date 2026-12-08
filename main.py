@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
         yield
 
 
-app = FastAPI(title="Bot API", version="0.8.1", lifespan=lifespan)
+app = FastAPI(title="Bot API", version="0.9.0", lifespan=lifespan)
 
 app.include_router(auth_router)
 app.include_router(learning_paths_router)

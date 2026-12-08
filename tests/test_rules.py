@@ -1,5 +1,5 @@
 """Rules that break silently: the dialogue-tree validator, dialogue ownership, the exercise clause shape,
-word normalization, and the MCP login check."""
+word normalization, the MCP login check, and the per-user Gemini budget."""
 
 import asyncio
 import uuid
@@ -14,6 +14,7 @@ from app.auth.models import ADMIN_ROLE_ID, User
 from app.auth.security import create_access_token
 from app.config import settings
 from app.exercises.models import Exercise, ExerciseOption, ExerciseWordPair
+from app.gemini.limits import BudgetExceeded, spend
 from app.lexemas.schemas import LexemaCreate
 from app.mcp.server import LoginTokenVerifier
 from app.rag.schemas import DialogueTreeRequest
@@ -182,3 +183,17 @@ def test_mcp_accepts_a_login_token_as_its_user():
 )
 def test_mcp_refuses_any_other_token(token):
     assert asyncio.run(LoginTokenVerifier().verify_token(token)) is None
+
+
+def test_gemini_budget_refuses_over_the_limit_until_the_hour_passes(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_requests_per_hour", 2)
+    student, other = 10_001, 10_002  # pks no other test uses: the budget is shared module state
+    spend(student, now=0)
+    spend(student, now=600)
+    with pytest.raises(BudgetExceeded) as refused:
+        spend(student, now=1200)
+    assert refused.value.retry_after == 2400  # until the first request is an hour old
+    spend(other, now=1200)  # budgets are per user
+    spend(student, now=3600)  # the first request aged out, so there is room for one more
+    with pytest.raises(BudgetExceeded):
+        spend(student, now=3601)
