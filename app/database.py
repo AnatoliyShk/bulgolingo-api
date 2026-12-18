@@ -8,7 +8,8 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.config import settings
 
-engine = create_async_engine(settings.database_url)
+# pre-ping: Laravel Cloud's serverless Postgres drops idle connections, and the bot idles an hour between runs
+engine = create_async_engine(settings.database_url, pool_pre_ping=True)
  
 AsyncSessionLocal = async_sessionmaker(
     engine,
