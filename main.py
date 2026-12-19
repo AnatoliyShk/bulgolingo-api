@@ -1,10 +1,13 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from google.genai import errors
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.router import router as auth_router
+from app.database import get_db
 from app.learning_paths.router import router as learning_paths_router
 from app.exercises.router import router as exercises_router
 from app.lessons.router import router as lessons_router
@@ -23,7 +26,7 @@ async def lifespan(app: FastAPI):
         yield
 
 
-app = FastAPI(title="Bot API", version="0.9.1", lifespan=lifespan)
+app = FastAPI(title="Bot API", version="0.9.2", lifespan=lifespan)
 
 app.include_router(auth_router)
 app.include_router(learning_paths_router)
@@ -44,5 +47,10 @@ async def gemini_unavailable(request: Request, exc: errors.APIError):
 
 
 @app.get("/")
-async def root():
-    return {"message": "FastAPI is connected to Sail PostgreSQL"}
+async def root(db: AsyncSession = Depends(get_db)):
+    """Health check: 200 when the database answers, 503 when it does not."""
+    try:
+        await db.execute(text("select 1"))
+    except Exception:  # any database failure means the same thing here: not healthy
+        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content={"status": "database unavailable"})
+    return {"status": "ok"}

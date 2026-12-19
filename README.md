@@ -52,7 +52,7 @@ creation. To fetch everything, keep raising `offset` by `limit` until a page com
 ### General
 | Method | Route | Auth | Notes |
 |---|---|---|---|
-| GET | `/` | No | Health check |
+| GET | `/` | No | Health check: runs `select 1`; `200 {"status": "ok"}`, or `503` when the database does not answer |
 | GET | `/docs`, `/redoc` | No | Interactive API docs (Swagger / ReDoc) |
 
 ### `app/auth`
