@@ -12,7 +12,9 @@ from google.genai import types
 
 from app.config import settings
 
-client = genai.Client(api_key=settings.gemini_api_key)
+# the SDK waits forever by default, and a stuck embedding call would hold the index lock; 2 min (in ms) leaves
+# room for the largest dialogue tree, since nothing arrives until the whole answer is generated
+client = genai.Client(api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=120_000))
 
 EMBED_MODEL = settings.gemini_embed_model
 EMBED_DIM = settings.gemini_embed_dim
