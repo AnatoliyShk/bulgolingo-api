@@ -7,7 +7,6 @@ so a tool runs as that user, exactly like the REST route `POST /rag/dialogue-tre
 import uuid
 
 import jwt
-from google.genai import errors
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
@@ -21,6 +20,7 @@ from app.auth.models import User
 from app.auth.security import decode_access_token
 from app.database import AsyncSessionLocal
 from app.gemini.limits import BudgetExceeded, spend
+from app.gemini.rag import GEMINI_ERRORS
 from app.rag.schemas import DialogueTreeOut, DialogueTreeRequest
 from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError, UnknownBotError
 
@@ -108,7 +108,7 @@ async def generate_dialogue_tree(
             return await dialogue_tree_service.generate(db, request, user)
         except (UnknownBotError, TreeGenerationError) as exc:
             raise ToolError(str(exc)) from exc
-        except errors.APIError as exc:
+        except GEMINI_ERRORS as exc:
             raise ToolError(f"Gemini request failed: {exc}") from exc
 
 

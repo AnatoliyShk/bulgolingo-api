@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -24,4 +24,8 @@ class Answer(BaseModel):
 async def ask_gemini(query: Query, current_user: User = Depends(get_current_user)):
     spend_or_429(current_user)
     result = await run_in_threadpool(client.models.generate_content, model=settings.gemini_model, contents=query.prompt)
+    if not result.text:  # None when the safety filter blocks the prompt or the answer
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Gemini gave no answer to this prompt; try rewording it"
+        )
     return Answer(response=result.text)

@@ -5,21 +5,27 @@ import asyncio
 import uuid
 from datetime import datetime, timezone
 
+import httpx2
 import jwt
 import pytest
+from fastapi.testclient import TestClient
+from google.genai import errors, types
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
+from app.auth.dependencies import get_current_user
 from app.auth.models import ADMIN_ROLE_ID, User
 from app.auth.security import create_access_token
 from app.config import settings
 from app.exercises.models import Exercise, ExerciseOption, ExerciseWordPair
 from app.gemini.limits import BudgetExceeded, spend
+from app.gemini.rag import client
 from app.lexemas.schemas import LexemaCreate
 from app.mcp.server import LoginTokenVerifier
 from app.rag.schemas import DialogueTreeRequest
 from app.scripted_dialogues.models import ScriptedDialogue
 from app.scripted_dialogues.service import DialogueTreeService, TreeGenerationError, _GeneratedNode, _GeneratedTree
+from main import app
 
 
 def _node(node_id: str, parent_id: str = "") -> _GeneratedNode:
@@ -197,3 +203,37 @@ def test_gemini_budget_refuses_over_the_limit_until_the_hour_passes(monkeypatch)
     spend(student, now=3600)  # the first request aged out, so there is room for one more
     with pytest.raises(BudgetExceeded):
         spend(student, now=3601)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [errors.ServerError(503, {"error": {"message": "overloaded"}}), httpx2.ConnectError("refused"), httpx2.ReadTimeout("timed out")],
+)
+def test_gemini_failures_are_reported_as_gemini_failures(monkeypatch, failure):
+    def fail(**kwargs):
+        raise failure
+
+    monkeypatch.setattr(client.models, "generate_content", fail)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: User(pk=10_003))
+    response = TestClient(app).post("/ask", json={"prompt": "Здравей"})
+    assert response.status_code == 502
+    assert response.json()["detail"].startswith("Gemini request failed")
+
+    with pytest.raises(TreeGenerationError, match="Gemini request failed"):
+        asyncio.run(DialogueTreeService()._generate_tree("prompt", REQUEST))
+
+
+@pytest.mark.parametrize(
+    "blocked",
+    [
+        {"prompt_feedback": {"block_reason": "SAFETY"}},  # the prompt was refused
+        {"candidates": [{"finish_reason": "SAFETY"}]},  # the answer was refused
+    ],
+)
+def test_ask_says_so_when_gemini_declines(monkeypatch, blocked):
+    answer = types.GenerateContentResponse.model_validate(blocked)
+    monkeypatch.setattr(client.models, "generate_content", lambda **kwargs: answer)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: User(pk=10_004))
+    response = TestClient(app).post("/ask", json={"prompt": "Здравей"})
+    assert response.status_code == 422
+    assert "no answer" in response.json()["detail"]

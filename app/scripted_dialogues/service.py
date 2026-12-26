@@ -9,7 +9,7 @@ so the same request over the same vocabulary yields the same tree.
 
 import json
 
-from google.genai import errors, types
+from google.genai import types
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from app.auth.models import User
 from app.config import settings
 from app.database import utcnow
-from app.gemini.rag import client
+from app.gemini.rag import GEMINI_ERRORS, client
 from app.rag.schemas import (
     DialogueNode,
     DialogueReply,
@@ -161,7 +161,7 @@ class DialogueTreeService:
                     f"{prompt}\n\nYour previous answer was rejected: {exc}. "
                     "Return the corrected tree."
                 )
-            except errors.APIError as exc:
+            except GEMINI_ERRORS as exc:
                 raise TreeGenerationError(f"Gemini request failed: {exc}") from exc
 
         raise TreeGenerationError(f"Gemini returned an unusable tree: {last_error}")

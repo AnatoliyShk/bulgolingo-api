@@ -6,15 +6,20 @@ inside an async route. Vectors are L2-normalised on the way in, which makes
 cosine similarity a plain dot product.
 """
 
+import httpx2
 import numpy as np
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from app.config import settings
 
 # the SDK waits forever by default, and a stuck embedding call would hold the index lock; 2 min (in ms) leaves
 # room for the largest dialogue tree, since nothing arrives until the whole answer is generated
 client = genai.Client(api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=120_000))
+
+# every way a Gemini call fails: it answered with an error, or (unreachable, timed out) never answered,
+# which the SDK lets through as the raw error of its HTTP library
+GEMINI_ERRORS = (errors.APIError, httpx2.TransportError)
 
 EMBED_MODEL = settings.gemini_embed_model
 EMBED_DIM = settings.gemini_embed_dim
