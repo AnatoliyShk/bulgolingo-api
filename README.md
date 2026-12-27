@@ -58,7 +58,7 @@ creation. To fetch everything, keep raising `offset` by `limit` until a page com
 ### `app/auth`
 | Method | Route | Auth | Notes |
 |---|---|---|---|
-| POST | `/login` | No | Exchange `{email, password}` for a JWT access token |
+| POST | `/login` | No | Exchange `{email, password}` for a JWT access token; 5 failed tries a minute per email and IP, then `429` with `Retry-After` |
 
 ### `app/learning_paths`
 | Method | Route | Auth | Notes |

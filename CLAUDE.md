@@ -38,7 +38,7 @@ Copy `.env.example` to `.env`. Required variables:
 |---|---|
 | Settings | `app/config.py` — `Settings` (pydantic-settings, reads `.env`) |
 | DB engine/session | `app/database.py` — async SQLAlchemy engine + session factory; `get_db()` dependency, `Base` declarative base |
-| Auth | `app/auth/` — `User` model, JWT login (`POST /login`), `get_current_user` dependency used to protect routes; `require_admin` (role `admin`, `users.role_id = 2`) guards writes to lessons/lexemas, exercise deletes and `POST /rag/index`; scripted dialogues/lines are scoped to their owner via `ScriptedDialogue.visible_to(user)` unless admin |
+| Auth | `app/auth/` — `User` model, JWT login (`POST /login`, throttled in `app/auth/limits.py` with the rule of Laravel's `LoginRequest`: 5 failed tries a minute per email+IP, then 429; in-process counts), `get_current_user` dependency used to protect routes; `require_admin` (role `admin`, `users.role_id = 2`) guards writes to lessons/lexemas, exercise deletes and `POST /rag/index`; scripted dialogues/lines are scoped to their owner via `ScriptedDialogue.visible_to(user)` unless admin |
 | Learning paths | `app/learning_paths/` — `LearningPath` model + REST routes (`GET /learning-paths/`, `GET /learning-paths/{id}`) |
 | Lessons | `app/lessons/` — `Lesson` model + REST routes (`GET/POST /lessons/`, `GET/PUT/PATCH/DELETE /lessons/{id}`) |
 | Exercises | `app/exercises/` — read-only `Exercise` model (plus `ExerciseOption`/`ExerciseWordPair`) + REST routes (`GET /exercises/`, `GET/DELETE /exercises/{id}`); no create/edit, Laravel owns exercise content |

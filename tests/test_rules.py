@@ -8,15 +8,19 @@ from datetime import datetime, timezone
 import httpx2
 import jwt
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from google.genai import errors, types
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
+from app.auth import limits as login_limits
+from app.auth import router as auth_router
 from app.auth.dependencies import get_current_user
 from app.auth.models import ADMIN_ROLE_ID, User
 from app.auth.security import create_access_token
 from app.config import settings
+from app.database import get_db
 from app.exercises.models import Exercise, ExerciseOption, ExerciseWordPair
 from app.gemini.limits import BudgetExceeded, spend
 from app.gemini.rag import client
@@ -237,3 +241,42 @@ def test_ask_says_so_when_gemini_declines(monkeypatch, blocked):
     response = TestClient(app).post("/ask", json={"prompt": "Здравей"})
     assert response.status_code == 422
     assert "no answer" in response.json()["detail"]
+
+
+def test_login_is_refused_after_five_failures_and_a_success_starts_over(monkeypatch):
+    class FakeDb:
+        async def execute(self, query):
+            return self
+
+        def scalar_one_or_none(self):
+            return User(id=uuid.uuid4(), password="right")
+
+    monkeypatch.setattr(login_limits, "_attempts", {})
+    monkeypatch.setattr(auth_router, "verify_password", lambda plain, stored: plain == stored)  # skip slow bcrypt
+    monkeypatch.setitem(app.dependency_overrides, get_db, FakeDb)
+    http = TestClient(app)
+
+    def login(password, email="ana@example.com"):
+        return http.post("/login", json={"email": email, "password": password})
+
+    assert [login("wrong").status_code for _ in range(4)] == [401] * 4
+    assert login("right").status_code == 200
+    assert [login("wrong").status_code for _ in range(5)] == [401] * 5
+    refused = login("right", email="ANA@example.com")  # even the right password waits, whatever the case
+    assert refused.status_code == 429
+    assert 0 < int(refused.headers["Retry-After"]) <= 60
+    assert login("right", email="other@example.com").status_code == 200
+
+
+def test_login_throttle_ends_after_a_minute_and_forgets_old_emails(monkeypatch):
+    attempts = {}
+    monkeypatch.setattr(login_limits, "_attempts", attempts)
+    for second in range(5):
+        login_limits.attempt_or_429("ana@example.com", "1.1.1.1", now=second)
+    with pytest.raises(HTTPException) as refused:
+        login_limits.attempt_or_429("ana@example.com", "1.1.1.1", now=50)
+    assert refused.value.headers == {"Retry-After": "10"}
+    login_limits.attempt_or_429("ana@example.com", "2.2.2.2", now=50)  # another address has its own count
+    login_limits.attempt_or_429("ana@example.com", "1.1.1.1", now=60)
+    login_limits.attempt_or_429("bob@example.com", "1.1.1.1", now=200)
+    assert list(attempts) == [("bob@example.com", "1.1.1.1")]
