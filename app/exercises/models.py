@@ -1,10 +1,12 @@
 import uuid
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, SmallInteger, String, Table, Text
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, SmallInteger, String, Table, Text, or_, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.auth.models import User
 from app.database import Base
+from app.lessons.models import Lesson
 
 
 class ExerciseOption(Base):
@@ -47,6 +49,15 @@ class Exercise(Base):
 
     options: Mapped[list[ExerciseOption]] = relationship(order_by=ExerciseOption.position, lazy="selectin", viewonly=True)
     word_pairs: Mapped[list[ExerciseWordPair]] = relationship(order_by=ExerciseWordPair.position, lazy="selectin", viewonly=True)
+
+    @classmethod
+    def visible_to(cls, user: User | None):
+        """WHERE clause, Laravel's Exercise::scopeVisibleTo(): in a lesson the user can see, or in no lesson at all."""
+        in_a_lesson = select(exercise_lesson.c.exercise_id)
+        in_a_visible_lesson = in_a_lesson.join(Lesson, Lesson.pk == exercise_lesson.c.lesson_id).where(
+            Lesson.visible_to(user)
+        )
+        return or_(cls.pk.in_(in_a_visible_lesson), cls.pk.not_in(in_a_lesson))
 
     @property
     def clause(self) -> dict:

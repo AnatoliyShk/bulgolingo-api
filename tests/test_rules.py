@@ -12,18 +12,21 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from google.genai import errors, types
 from pydantic import ValidationError
+from sqlalchemy import create_engine, insert, select
 from sqlalchemy.dialects import postgresql
 
 from app.auth import limits as login_limits
 from app.auth import router as auth_router
 from app.auth.dependencies import get_current_user
-from app.auth.models import ADMIN_ROLE_ID, User
+from app.auth.models import ADMIN_ROLE_ID, User, types as account_types
 from app.auth.security import create_access_token
 from app.config import settings
 from app.database import get_db
-from app.exercises.models import Exercise, ExerciseOption, ExerciseWordPair
+from app.exercises.models import Exercise, ExerciseOption, ExerciseWordPair, exercise_lesson
 from app.gemini.limits import BudgetExceeded, spend
 from app.gemini.rag import client
+from app.learning_paths.models import LearningPath, learning_path_lesson
+from app.lessons.models import Lesson
 from app.lexemas.schemas import LexemaCreate
 from app.mcp.server import LoginTokenVerifier
 from app.rag.schemas import DialogueTreeRequest
@@ -280,3 +283,44 @@ def test_login_throttle_ends_after_a_minute_and_forgets_old_emails(monkeypatch):
     login_limits.attempt_or_429("ana@example.com", "1.1.1.1", now=60)
     login_limits.attempt_or_429("bob@example.com", "1.1.1.1", now=200)
     assert list(attempts) == [("bob@example.com", "1.1.1.1")]
+
+
+@pytest.mark.parametrize(
+    "user, paths, lessons",
+    [
+        (None, {"regular"}, {"regular", "shared", "loose"}),
+        (User(role_id=1, type_id=1), {"regular"}, {"regular", "shared", "loose"}),
+        (User(role_id=1, type_id=4), {"regular", "premium"}, {"regular", "premium", "shared", "loose"}),
+        (
+            User(role_id=ADMIN_ROLE_ID, type_id=1),
+            {"regular", "premium", "test"},
+            {"regular", "premium", "test", "shared", "loose"},
+        ),
+    ],
+    ids=["guest", "student", "premium", "admin"],
+)
+def test_content_visibility_matches_laravel(user, paths, lessons):
+    path_names = ["regular", "premium", "test"]
+    lesson_names = ["regular", "premium", "test", "shared", "loose"]  # shared: premium + regular paths; loose: no path
+    tables = [LearningPath.__table__, Lesson.__table__, Exercise.__table__]
+    links = [account_types, learning_path_lesson, exercise_lesson]
+    with create_engine("sqlite://").begin() as db:
+        for table in tables + links:
+            table.create(db)
+        db.execute(insert(account_types), [{"id": 1, "name": "regular"}, {"id": 4, "name": "premium"}])
+        for pk, name in enumerate(path_names):
+            db.execute(insert(LearningPath).values(pk=pk, name=name, language="BG", type=name))
+        for pk, name in enumerate(lesson_names):  # one exercise per lesson, with the same pk and name
+            db.execute(insert(Lesson).values(pk=pk, name=name, description=""))
+            db.execute(insert(Exercise).values(pk=pk, name=name, decision_type="true_false", explanation=""))
+            db.execute(insert(exercise_lesson).values(lesson_id=pk, exercise_id=pk, order=0))
+        db.execute(insert(Exercise).values(pk=9, name="no lesson", decision_type="true_false", explanation=""))
+        for path_pk, lesson_pk in [(0, 0), (1, 1), (2, 2), (0, 3), (1, 3)]:
+            db.execute(insert(learning_path_lesson).values(learning_path_id=path_pk, lesson_id=lesson_pk))
+
+        def visible(model):
+            return set(db.scalars(select(model.name).where(model.visible_to(user))))
+
+        assert visible(LearningPath) == paths
+        assert visible(Lesson) == lessons
+        assert visible(Exercise) == lessons | {"no lesson"}

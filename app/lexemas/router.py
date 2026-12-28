@@ -34,8 +34,8 @@ async def _commit_or_409(db: AsyncSession, word: str) -> None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Lexema {word!r} already exists")
 
 
-async def _exercise_pk_or_404(exercise_id: uuid.UUID, db: AsyncSession) -> int:
-    result = await db.execute(select(Exercise.pk).where(Exercise.id == exercise_id))
+async def _exercise_pk_or_404(exercise_id: uuid.UUID, db: AsyncSession, user: User) -> int:
+    result = await db.execute(select(Exercise.pk).where(Exercise.id == exercise_id, Exercise.visible_to(user)))
     exercise_pk = result.scalar_one_or_none()
     if exercise_pk is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found")
@@ -55,7 +55,7 @@ async def list_lexemas(
         query = query.where(Lexema.word == normalize_word(word))
     if exercise_id is not None:
         query = query.join(exercise_lexema, exercise_lexema.c.lexema_id == Lexema.pk).where(
-            exercise_lexema.c.exercise_id == await _exercise_pk_or_404(exercise_id, db)
+            exercise_lexema.c.exercise_id == await _exercise_pk_or_404(exercise_id, db, current_user)
         )
     result = await db.execute(page.apply(query, Lexema.pk))
     return result.scalars().all()

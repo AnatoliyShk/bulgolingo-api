@@ -15,8 +15,8 @@ from app.exercises.schemas import ExerciseOut
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
 
-async def _get_exercise_or_404(exercise_id: uuid.UUID, db: AsyncSession) -> Exercise:
-    result = await db.execute(select(Exercise).where(Exercise.id == exercise_id))
+async def _get_exercise_or_404(exercise_id: uuid.UUID, db: AsyncSession, user: User) -> Exercise:
+    result = await db.execute(select(Exercise).where(Exercise.id == exercise_id, Exercise.visible_to(user)))
     exercise = result.scalar_one_or_none()
     if exercise is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found")
@@ -29,7 +29,7 @@ async def list_exercises(
     current_user: User = Depends(get_current_user),
     page: Page = Depends(),
 ):
-    result = await db.execute(page.apply(select(Exercise), Exercise.pk))
+    result = await db.execute(page.apply(select(Exercise).where(Exercise.visible_to(current_user)), Exercise.pk))
     return result.scalars().all()
 
 
@@ -39,7 +39,7 @@ async def get_exercise(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await _get_exercise_or_404(exercise_id, db)
+    return await _get_exercise_or_404(exercise_id, db, current_user)
 
 
 @router.delete("/{exercise_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -48,6 +48,6 @@ async def delete_exercise(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    exercise = await _get_exercise_or_404(exercise_id, db)
+    exercise = await _get_exercise_or_404(exercise_id, db, current_user)
     await db.delete(exercise)
     await db.commit()

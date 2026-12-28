@@ -60,6 +60,10 @@ creation. To fetch everything, keep raising `offset` by `limit` until a page com
 |---|---|---|---|
 | POST | `/login` | No | Exchange `{email, password}` for a JWT access token; 5 failed tries a minute per email and IP, then `429` with `Retry-After` |
 
+Learning paths, lessons and exercises follow Laravel's visibility rule: `premium` paths are for premium accounts and
+admins, `test` paths for admins only, and a lesson or exercise is visible when it is in a visible path or in none.
+Hidden ones are left out of lists and answer `404`.
+
 ### `app/learning_paths`
 | Method | Route | Auth | Notes |
 |---|---|---|---|

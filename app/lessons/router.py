@@ -14,8 +14,8 @@ from app.lessons.schemas import LessonCreate, LessonOut, LessonPatch, LessonUpda
 router = APIRouter(prefix="/lessons", tags=["lessons"])
 
 
-async def _get_lesson_or_404(lesson_id: uuid.UUID, db: AsyncSession) -> Lesson:
-    result = await db.execute(select(Lesson).where(Lesson.id == lesson_id))
+async def _get_lesson_or_404(lesson_id: uuid.UUID, db: AsyncSession, user: User) -> Lesson:
+    result = await db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.visible_to(user)))
     lesson = result.scalar_one_or_none()
     if lesson is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson not found")
@@ -29,7 +29,7 @@ async def list_lessons(
     current_user: User = Depends(get_current_user),
     page: Page = Depends(),
 ):
-    query = select(Lesson)
+    query = select(Lesson).where(Lesson.visible_to(current_user))
     if is_completed is not None:
         # Laravel's rule (ProgressService::isComplete): done when the lesson has exercises
         # and the current user has completed every one of them
@@ -72,7 +72,7 @@ async def get_lesson(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await _get_lesson_or_404(lesson_id, db)
+    return await _get_lesson_or_404(lesson_id, db, current_user)
 
 
 @router.put("/{lesson_id}", response_model=LessonOut)
@@ -82,7 +82,7 @@ async def replace_lesson(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    lesson = await _get_lesson_or_404(lesson_id, db)
+    lesson = await _get_lesson_or_404(lesson_id, db, current_user)
     lesson.name = payload.name
     lesson.description = payload.description
     lesson.updated_at = utcnow()
@@ -98,7 +98,7 @@ async def update_lesson(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    lesson = await _get_lesson_or_404(lesson_id, db)
+    lesson = await _get_lesson_or_404(lesson_id, db, current_user)
     changes = payload.model_dump(exclude_unset=True, exclude_none=True)
     for field, value in changes.items():
         setattr(lesson, field, value)
@@ -114,6 +114,6 @@ async def delete_lesson(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    lesson = await _get_lesson_or_404(lesson_id, db)
+    lesson = await _get_lesson_or_404(lesson_id, db, current_user)
     await db.delete(lesson)
     await db.commit()
