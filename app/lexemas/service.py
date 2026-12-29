@@ -14,7 +14,6 @@ import numpy as np
 from sqlalchemy import BigInteger, any_, bindparam, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 
 from app.gemini import rag
 from app.exercises.models import Exercise
@@ -103,6 +102,7 @@ class LexemaRagService:
         already has. A partial refresh needs something to merge into, so it falls
         back to a full rebuild when the index has not been built yet.
         """
+        await db.commit()  # give the connection back while waiting for another request's rebuild
         async with self._lock:
             fingerprint = await self._current_fingerprint(db)
             # re-checked under the lock: a request that waited here may find the index already rebuilt
@@ -136,7 +136,8 @@ class LexemaRagService:
                 ).all()
             }
             documents = [rag.lexema_document(lexema.word, *contexts.get(lexema.pk, ())) for lexema in lexemas]
-            vectors = await run_in_threadpool(rag.embed_documents, documents) if documents else []
+            await db.commit()  # and while Gemini embeds
+            vectors = await rag.run_gemini(rag.embed_documents, documents) if documents else []
 
             if partial:
                 # drop words deleted since the last build, or they linger once the fingerprint matches
@@ -168,7 +169,8 @@ class LexemaRagService:
         if self.size == 0:
             return []
 
-        query_vector = await run_in_threadpool(rag.embed_query, query)
+        await db.commit()  # give the connection back while Gemini embeds
+        query_vector = await rag.run_gemini(rag.embed_query, query)
         retrieved = []
         for i, score in rag.top_k(query_vector, self._matrix, k):
             entry = self._entries[self._order[i]]

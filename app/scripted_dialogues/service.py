@@ -14,12 +14,11 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 
 from app.auth.models import User
 from app.config import settings
 from app.database import utcnow
-from app.gemini.rag import GEMINI_ERRORS, client
+from app.gemini.rag import GEMINI_ERRORS, client, run_gemini
 from app.rag.schemas import (
     DialogueNode,
     DialogueReply,
@@ -90,6 +89,7 @@ class DialogueTreeService:
             raise TreeGenerationError("No lexemas in the database to ground the dialogue on")
 
         prompt = self._build_prompt(request, lexemas)
+        # retrieve() gave the database connection back; keep it that way until _persist
         generated = await self._generate_tree(prompt, request)
         root = self._assemble(generated, request)
 
@@ -152,7 +152,7 @@ class DialogueTreeService:
 
         for _ in range(2):
             try:
-                generated = await run_in_threadpool(self._call_gemini, attempt_prompt)
+                generated = await run_gemini(self._call_gemini, attempt_prompt)
                 self._validate(generated, request)
                 return generated
             except (TreeGenerationError, ValidationError, json.JSONDecodeError) as exc:

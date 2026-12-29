@@ -1,13 +1,15 @@
 """Embedding layer for lexema-grounded retrieval.
 
 Gemini's embedding endpoint is synchronous, so everything here is sync and is
-expected to be called from a worker thread (`run_in_threadpool`) when used
-inside an async route. Vectors are L2-normalised on the way in, which makes
+expected to be called through `run_gemini` when used inside an async route. Vectors are L2-normalised on the way in, which makes
 cosine similarity a plain dot product.
 """
 
+from functools import partial
+
 import httpx2
 import numpy as np
+from anyio import CapacityLimiter, to_thread
 from google import genai
 from google.genai import errors, types
 
@@ -20,6 +22,17 @@ client = genai.Client(api_key=settings.gemini_api_key, http_options=types.HttpOp
 # every way a Gemini call fails: it answered with an error, or (unreachable, timed out) never answered,
 # which the SDK lets through as the raw error of its HTTP library
 GEMINI_ERRORS = (errors.APIError, httpx2.TransportError)
+
+# Gemini's own worker threads: FastAPI's shared 40 also check passwords and page parameters, so slow
+# Gemini calls filling them would stall login and every list route
+_gemini_threads = CapacityLimiter(40)
+
+
+async def run_gemini(func, *args, **kwargs):
+    """Run a blocking Gemini call without blocking the event loop. Commit the database session first: an open
+    transaction keeps one of the pool's 15 connections for as long as Gemini takes to answer."""
+    return await to_thread.run_sync(partial(func, *args, **kwargs), limiter=_gemini_threads)
+
 
 EMBED_MODEL = settings.gemini_embed_model
 EMBED_DIM = settings.gemini_embed_dim

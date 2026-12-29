@@ -4,6 +4,7 @@ word normalization, the MCP login check, and the per-user Gemini budget."""
 import asyncio
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import httpx2
 import jwt
@@ -27,7 +28,9 @@ from app.gemini.limits import BudgetExceeded, spend
 from app.gemini.rag import client
 from app.learning_paths.models import LearningPath, learning_path_lesson
 from app.lessons.models import Lesson
+from app.lexemas.models import Lexema
 from app.lexemas.schemas import LexemaCreate
+from app.lexemas.service import LexemaRagService
 from app.mcp.server import LoginTokenVerifier
 from app.rag.schemas import DialogueTreeRequest
 from app.scripted_dialogues.models import ScriptedDialogue
@@ -48,6 +51,28 @@ def _full_tree() -> list[_GeneratedNode]:
         nodes.append(_node(child, "n1"))
         nodes += [_node(f"{child}.{i}", child) for i in (1, 2)]
     return nodes
+
+
+class FakeSession:
+    """Holds a connection from its first query until commit, like AsyncSession; the table has one word."""
+
+    holds_connection = True  # looking up the logged-in user already ran a query
+
+    async def execute(self, query):
+        self.holds_connection = True
+        return self
+
+    async def commit(self):
+        self.holds_connection = False
+
+    def one(self):
+        return 1, 1, None
+
+    def scalars(self):
+        return SimpleNamespace(all=lambda: [Lexema(pk=1, id=uuid.uuid4(), word="кафе")])
+
+    def all(self):
+        return []
 
 
 REQUEST = DialogueTreeRequest(topic="кафе", depth=3, branching=2)
@@ -222,6 +247,7 @@ def test_gemini_failures_are_reported_as_gemini_failures(monkeypatch, failure):
 
     monkeypatch.setattr(client.models, "generate_content", fail)
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: User(pk=10_003))
+    monkeypatch.setitem(app.dependency_overrides, get_db, FakeSession)
     response = TestClient(app).post("/ask", json={"prompt": "Здравей"})
     assert response.status_code == 502
     assert response.json()["detail"].startswith("Gemini request failed")
@@ -241,6 +267,7 @@ def test_ask_says_so_when_gemini_declines(monkeypatch, blocked):
     answer = types.GenerateContentResponse.model_validate(blocked)
     monkeypatch.setattr(client.models, "generate_content", lambda **kwargs: answer)
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: User(pk=10_004))
+    monkeypatch.setitem(app.dependency_overrides, get_db, FakeSession)
     response = TestClient(app).post("/ask", json={"prompt": "Здравей"})
     assert response.status_code == 422
     assert "no answer" in response.json()["detail"]
@@ -324,3 +351,27 @@ def test_content_visibility_matches_laravel(user, paths, lessons):
         assert visible(LearningPath) == paths
         assert visible(Lesson) == lessons
         assert visible(Exercise) == lessons | {"no lesson"}
+
+
+def test_no_database_connection_is_held_while_gemini_answers(monkeypatch):
+    db = FakeSession()
+    held = []
+
+    def generate(**kwargs):
+        held.append(db.holds_connection)
+        return SimpleNamespace(text="Здравей")
+
+    def embed(model, contents, config):
+        held.append(db.holds_connection)
+        return SimpleNamespace(embeddings=[SimpleNamespace(values=[1.0]) for _ in contents])
+
+    monkeypatch.setattr(client.models, "generate_content", generate)
+    monkeypatch.setattr(client.models, "embed_content", embed)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: User(pk=10_005))
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
+    assert TestClient(app).post("/ask", json={"prompt": "Здравей"}).status_code == 200
+
+    db.holds_connection = True
+    found = asyncio.run(LexemaRagService().retrieve(db, "кафе", 1))  # builds the index, then embeds the query
+    assert [lexema.word for lexema in found] == ["кафе"]
+    assert held == [False, False, False]
