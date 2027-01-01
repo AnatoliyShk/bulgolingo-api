@@ -1,13 +1,13 @@
 # Bulgolingo API
 
 Backend for a Bulgarian language-learning app, built with FastAPI: a REST API plus a
-Telegram bot that sends AI-generated fill-in-the-blank exercises.
+Telegram bot that sends fill-in-the-blank exercises from the shared database.
 
 ## Features
 - JWT-based login and route protection
 - Lesson, exercise, and learning-path REST endpoints backed by a shared PostgreSQL database
-- AI-generated Bulgarian fill-in-the-blank exercises via Google Gemini
-- Telegram bot that delivers exercises on an hourly schedule
+- Telegram bot that sends a random stored fill-in-the-blank exercise every hour
+- Free-form questions to Google Gemini (`POST /ask`)
 - Retrieval-augmented (RAG) generation of scripted Bulgarian dialogue trees with English translations, grounded in the lexemas stored in the database
 
 ## Stack
@@ -44,6 +44,7 @@ it does not own a separate database.
 
 ## Current endpoints
 Every endpoint requires `Authorization: Bearer <token>` except `GET /`, `GET /docs`/`/redoc`, and `POST /login` itself.
+`Admin` in the Auth column means the token must belong to an admin; anyone else gets `403`.
 
 Every list endpoint (`GET /learning-paths/`, `/lessons/`, `/exercises/`, `/lexemas/`, `/scripted-dialogues/`,
 `/scripted-lines/`) is paged: `?limit=` (default 100, max 500) and `?offset=` (default 0), ordered by
@@ -74,28 +75,28 @@ Hidden ones are left out of lists and answer `404`.
 | Method | Route | Auth | Notes |
 |---|---|---|---|
 | GET | `/lessons/` | Yes | List lessons |
-| POST | `/lessons/` | Yes | Create a lesson |
+| POST | `/lessons/` | Admin | Create a lesson |
 | GET | `/lessons/{id}` | Yes | Get one lesson |
-| PUT | `/lessons/{id}` | Yes | Replace a lesson |
-| PATCH | `/lessons/{id}` | Yes | Partially update a lesson |
-| DELETE | `/lessons/{id}` | Yes | Delete a lesson |
+| PUT | `/lessons/{id}` | Admin | Replace a lesson |
+| PATCH | `/lessons/{id}` | Admin | Partially update a lesson |
+| DELETE | `/lessons/{id}` | Admin | Delete a lesson |
 
 ### `app/exercises`
 | Method | Route | Auth | Notes |
 |---|---|---|---|
 | GET | `/exercises/` | Yes | List exercises |
 | GET | `/exercises/{id}` | Yes | Get one exercise |
-| DELETE | `/exercises/{id}` | Yes | Delete an exercise |
+| DELETE | `/exercises/{id}` | Admin | Delete an exercise |
 
 ### `app/lexemas`
 | Method | Route | Auth | Notes |
 |---|---|---|---|
 | GET | `/lexemas/` | Yes | List lexemas; filter by `word` or `exercise_id` |
-| POST | `/lexemas/` | Yes | Create a lexema |
+| POST | `/lexemas/` | Admin | Create a lexema |
 | GET | `/lexemas/{id}` | Yes | Get one lexema |
-| PUT | `/lexemas/{id}` | Yes | Replace a lexema |
-| PATCH | `/lexemas/{id}` | Yes | Partially update a lexema |
-| DELETE | `/lexemas/{id}` | Yes | Delete a lexema |
+| PUT | `/lexemas/{id}` | Admin | Replace a lexema |
+| PATCH | `/lexemas/{id}` | Admin | Partially update a lexema |
+| DELETE | `/lexemas/{id}` | Admin | Delete a lexema |
 
 ### `app/scripted_dialogues`
 | Method | Route | Auth | Notes |
@@ -127,7 +128,7 @@ Hidden ones are left out of lists and answer `404`.
 |---|---|---|---|
 | POST | `/rag/dialogue-trees` | Yes | Generate a scripted Bulgarian dialogue tree grounded in stored lexemas |
 | GET | `/rag/lexemas` | Yes | Inspect retrieval: nearest lexemas for a query `q`, top `k` |
-| POST | `/rag/index` | Yes | Re-embed lexemas; `since=<date>` re-embeds only those changed at or after it |
+| POST | `/rag/index` | Admin | Re-embed lexemas; `since=<date>` re-embeds only those changed at or after it |
 
 ## AI usage limit
 Every user gets `GEMINI_REQUESTS_PER_HOUR` (default 30) AI generations per rolling hour, shared by `POST /ask`,
